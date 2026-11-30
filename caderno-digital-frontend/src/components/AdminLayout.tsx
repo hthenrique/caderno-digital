@@ -24,7 +24,7 @@ export function AdminLayout() {
       <aside className="md:w-64 bg-white dark:bg-slate-900 border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 flex flex-col">
         <div className="px-5 py-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
           <div>
-            <h1 className="text-lg font-bold text-blue-700 dark:text-blue-400">Maria Revendedora</h1>
+            <h1 className="text-lg font-bold text-blue-700 dark:text-blue-400">Caderno Digital</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[180px]">{email}</p>
           </div>
           <button

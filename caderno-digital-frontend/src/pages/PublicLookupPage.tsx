@@ -41,7 +41,7 @@ export function PublicLookupPage() {
         <div className="max-w-xl mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            <span className="font-bold text-slate-900 dark:text-slate-100">Maria Revendedora</span>
+            <span className="font-bold text-slate-900 dark:text-slate-100">Caderno Digital</span>
           </div>
           <Link
             to="/admin"

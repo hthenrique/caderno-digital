@@ -11,10 +11,10 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.mariarevendedora</groupId>
+    <groupId>com.cadernodigital</groupId>
     <artifactId>backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>maria-revendedora-backend</name>
+    <name>caderno-digital-backend</name>
     <description>API REST para organização de pedidos multimarcas de cosméticos</description>
 
     <properties>

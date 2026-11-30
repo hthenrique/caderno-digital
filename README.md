@@ -1,4 +1,4 @@
-# Caderno Digital — Maria Revendedora
+# Caderno Digital
 
 Aplicação web para organização de pedidos multimarcas de cosméticos, controle de clientes, parcelas e consulta pública de débitos.
 
@@ -23,10 +23,10 @@ Aplicação web para organização de pedidos multimarcas de cosméticos, contro
 
 ### 1. Banco de Dados (PostgreSQL)
 
-Crie o banco `maria_revendedora` no seu PostgreSQL local (usuário/senha padrão `postgres` / `postgres` na porta `5432`):
+Crie o banco `caderno_digital` no seu PostgreSQL local (usuário/senha padrão `postgres` / `postgres` na porta `5432`):
 
 ```sql
-CREATE DATABASE maria_revendedora;
+CREATE DATABASE caderno_digital;
 ```
 
 As tabelas (`admins`, `brand_groups`, `customers`, `brand_orders`, `customer_orders`, `installments`) e os grupos iniciais (`Natura / Avon`, `O Boticário / Eudora / O.U.i`) são criados automaticamente pelo Flyway ao iniciar o backend.
