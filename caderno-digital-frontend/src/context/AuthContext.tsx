@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useState } from 'react';
-import { loginAdmin } from '../api/adminApi';
+import { loginAdmin, setupAdmin as setupAdminRequest } from '../api/adminApi';
 
 interface AuthContextValue {
   token: string | null;
   email: string | null;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
+  setupAdmin: (email: string, password: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -15,12 +16,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('admin_token'));
   const [email, setEmail] = useState<string | null>(() => localStorage.getItem('admin_email'));
 
+  function saveSession(nextToken: string, nextEmail: string) {
+    localStorage.setItem('admin_token', nextToken);
+    localStorage.setItem('admin_email', nextEmail);
+    setToken(nextToken);
+    setEmail(nextEmail);
+  }
+
   async function login(userEmail: string, password: string) {
     const response = await loginAdmin(userEmail, password);
-    localStorage.setItem('admin_token', response.token);
-    localStorage.setItem('admin_email', response.email);
-    setToken(response.token);
-    setEmail(response.email);
+    saveSession(response.token, response.email);
+  }
+
+  async function setupAdmin(userEmail: string, password: string) {
+    const response = await setupAdminRequest(userEmail, password);
+    saveSession(response.token, response.email);
   }
 
   function logout() {
@@ -31,7 +41,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ token, email, isAuthenticated: Boolean(token), login, logout }}>
+    <AuthContext.Provider value={{ token, email, isAuthenticated: Boolean(token), login, setupAdmin, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -13,6 +13,16 @@ export async function loginAdmin(email: string, password: string): Promise<{ tok
   return data;
 }
 
+export async function getAdminSetupStatus(): Promise<{ adminExists: boolean }> {
+  const { data } = await api.get<{ adminExists: boolean }>('/auth/setup-status');
+  return data;
+}
+
+export async function setupAdmin(email: string, password: string): Promise<{ token: string; email: string }> {
+  const { data } = await api.post<{ token: string; email: string }>('/auth/setup', { email, password });
+  return data;
+}
+
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   const { data } = await api.get<DashboardSummary>('/admin/dashboard');
   return data;
