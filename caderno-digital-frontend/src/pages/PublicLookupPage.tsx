@@ -1,0 +1,164 @@
+import { FormEvent, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Search, ShoppingBag, Calendar, Lock } from 'lucide-react';
+import { lookupCustomerOrders } from '../api/publicApi';
+import { PublicCustomerLookup } from '../types';
+import { formatCurrency, formatDate } from '../utils/formatters';
+import { StatusBadge } from '../components/StatusBadge';
+
+export function PublicLookupPage() {
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<PublicCustomerLookup | null>(null);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setResult(null);
+
+    const digits = query.replace(/\D/g, '');
+    if (digits.length < 10 || digits.length > 11) {
+      setError('Digite um celular com DDD (10 ou 11 dígitos) ou CPF válido.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const data = await lookupCustomerOrders(query);
+      setResult(data);
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || 'Não foi possível consultar seus pedidos no momento.';
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <ShoppingBag className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            <span className="font-bold text-slate-900 dark:text-slate-100">Maria Revendedora</span>
+          </div>
+          <Link
+            to="/admin"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>Admin</span>
+          </Link>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-xl w-full mx-auto px-4 py-8">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-6">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            Consulte seus pedidos
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Informe seu <strong>Celular com DDD</strong> ou <strong>CPF</strong> para acompanhar suas parcelas e vencimentos.
+          </p>
+
+          <form onSubmit={handleSubmit} className="mt-5 flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="(11) 99999-9999 ou CPF"
+              className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-medium transition-colors"
+            >
+              <Search className="w-4 h-4" />
+              <span>{loading ? 'Buscando...' : 'Consultar'}</span>
+            </button>
+          </form>
+
+          {error && (
+            <div className="mt-4 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300">
+              {error}
+            </div>
+          )}
+        </div>
+
+        {result && (
+          <section className="mt-6 space-y-4">
+            <div className="px-1">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Olá, {result.firstName}!
+              </h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                {result.orders.length === 0
+                  ? 'Você ainda não possui pedidos registrados.'
+                  : `Encontramos ${result.orders.length} pedido(s) em seu nome.`}
+              </p>
+            </div>
+
+            {result.orders.map((order) => (
+              <article
+                key={order.id}
+                className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden"
+              >
+                <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+                      {order.brandGroupName}
+                    </span>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                      Pedido #{order.orderNumber}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>Data: {formatDate(order.orderDate)}</span>
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <StatusBadge status={order.status} />
+                    <p className="mt-1.5 text-base font-bold text-slate-900 dark:text-slate-100">
+                      {formatCurrency(order.totalAmount)}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {order.installmentsCount}x
+                    </p>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {order.installments.map((inst) => (
+                    <div
+                      key={inst.installmentNumber}
+                      className="px-5 py-3 flex items-center justify-between gap-2 text-sm"
+                    >
+                      <div>
+                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                          Parcela {inst.installmentNumber}/{inst.totalInstallments}
+                        </span>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Vencimento: {formatDate(inst.dueDate)}
+                          {inst.paidAt ? ` • Pago em ${formatDate(inst.paidAt)}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          {formatCurrency(inst.amount)}
+                        </span>
+                        <StatusBadge status={inst.status} feminine />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

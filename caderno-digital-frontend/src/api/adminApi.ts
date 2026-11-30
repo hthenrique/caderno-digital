@@ -1,0 +1,92 @@
+import { api } from './client';
+import {
+  BrandGroup,
+  BrandOrder,
+  CreateBrandOrderPayload,
+  Customer,
+  DashboardSummary,
+  Installment,
+} from '../types';
+
+export async function loginAdmin(email: string, password: string): Promise<{ token: string; email: string }> {
+  const { data } = await api.post<{ token: string; email: string }>('/auth/login', { email, password });
+  return data;
+}
+
+export async function getDashboardSummary(): Promise<DashboardSummary> {
+  const { data } = await api.get<DashboardSummary>('/admin/dashboard');
+  return data;
+}
+
+export async function getBrands(activeOnly = false): Promise<BrandGroup[]> {
+  const { data } = await api.get<BrandGroup[]>('/admin/brands', { params: { activeOnly } });
+  return data;
+}
+
+export async function createBrand(payload: { name: string; active?: boolean }): Promise<BrandGroup> {
+  const { data } = await api.post<BrandGroup>('/admin/brands', payload);
+  return data;
+}
+
+export async function updateBrand(id: number, payload: { name: string; active: boolean }): Promise<BrandGroup> {
+  const { data } = await api.put<BrandGroup>(`/admin/brands/${id}`, payload);
+  return data;
+}
+
+export async function deleteBrand(id: number): Promise<void> {
+  await api.delete(`/admin/brands/${id}`);
+}
+
+export async function getCustomers(): Promise<Customer[]> {
+  const { data } = await api.get<Customer[]>('/admin/customers');
+  return data;
+}
+
+export async function createCustomer(payload: { fullName: string; phone: string; cpf?: string }): Promise<Customer> {
+  const { data } = await api.post<Customer>('/admin/customers', payload);
+  return data;
+}
+
+export async function updateCustomer(
+  id: number,
+  payload: { fullName: string; phone: string; cpf?: string }
+): Promise<Customer> {
+  const { data } = await api.put<Customer>(`/admin/customers/${id}`, payload);
+  return data;
+}
+
+export async function deleteCustomer(id: number): Promise<void> {
+  await api.delete(`/admin/customers/${id}`);
+}
+
+export async function getOrders(): Promise<BrandOrder[]> {
+  const { data } = await api.get<BrandOrder[]>('/admin/orders');
+  return data;
+}
+
+export async function createOrder(payload: CreateBrandOrderPayload): Promise<BrandOrder> {
+  const { data } = await api.post<BrandOrder>('/admin/orders', payload);
+  return data;
+}
+
+export async function deleteOrder(id: number): Promise<void> {
+  await api.delete(`/admin/orders/${id}`);
+}
+
+export async function markInstallmentPaid(id: number): Promise<Installment> {
+  const { data } = await api.patch<Installment>(`/admin/installments/${id}/pay`);
+  return data;
+}
+
+export async function markInstallmentPending(id: number): Promise<Installment> {
+  const { data } = await api.patch<Installment>(`/admin/installments/${id}/unpay`);
+  return data;
+}
+
+export async function updateInstallment(
+  id: number,
+  payload: { amount: number; dueDate: string }
+): Promise<Installment> {
+  const { data } = await api.put<Installment>(`/admin/installments/${id}`, payload);
+  return data;
+}
