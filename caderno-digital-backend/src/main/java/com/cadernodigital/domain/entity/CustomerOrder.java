@@ -37,6 +37,10 @@ public class CustomerOrder {
     @OrderBy("installmentNumber ASC")
     private List<Installment> installments = new ArrayList<>();
 
+    @OneToMany(mappedBy = "customerOrder", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id ASC")
+    private List<CustomerOrderItem> items = new ArrayList<>();
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -86,6 +90,7 @@ public class CustomerOrder {
     public Integer getInstallmentsCount() { return installmentsCount; }
     public void setInstallmentsCount(Integer installmentsCount) { this.installmentsCount = installmentsCount; }
     public List<Installment> getInstallments() { return installments; }
+    public List<CustomerOrderItem> getItems() { return items; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
 }

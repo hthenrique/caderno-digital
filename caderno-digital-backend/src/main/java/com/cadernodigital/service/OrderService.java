@@ -4,11 +4,13 @@ import com.cadernodigital.domain.entity.BrandGroup;
 import com.cadernodigital.domain.entity.BrandOrder;
 import com.cadernodigital.domain.entity.Customer;
 import com.cadernodigital.domain.entity.CustomerOrder;
+import com.cadernodigital.domain.entity.CustomerOrderItem;
 import com.cadernodigital.domain.entity.Installment;
 import com.cadernodigital.dto.admin.*;
 import com.cadernodigital.exception.BusinessException;
 import com.cadernodigital.repository.BrandGroupRepository;
 import com.cadernodigital.repository.BrandOrderRepository;
+import com.cadernodigital.repository.CustomerOrderItemRepository;
 import com.cadernodigital.repository.CustomerOrderRepository;
 import com.cadernodigital.repository.CustomerRepository;
 import org.springframework.http.HttpStatus;
@@ -28,17 +30,20 @@ public class OrderService {
     private final BrandGroupRepository brandGroupRepository;
     private final CustomerRepository customerRepository;
     private final CustomerOrderRepository customerOrderRepository;
+    private final CustomerOrderItemRepository customerOrderItemRepository;
 
     public OrderService(
             BrandOrderRepository brandOrderRepository,
             BrandGroupRepository brandGroupRepository,
             CustomerRepository customerRepository,
-            CustomerOrderRepository customerOrderRepository
+            CustomerOrderRepository customerOrderRepository,
+            CustomerOrderItemRepository customerOrderItemRepository
     ) {
         this.brandOrderRepository = brandOrderRepository;
         this.brandGroupRepository = brandGroupRepository;
         this.customerRepository = customerRepository;
         this.customerOrderRepository = customerOrderRepository;
+        this.customerOrderItemRepository = customerOrderItemRepository;
     }
 
     @Transactional(readOnly = true)
@@ -52,9 +57,15 @@ public class OrderService {
         Map<Long, List<CustomerOrder>> groupedByOrderId = allCustomerOrders.stream()
                 .collect(Collectors.groupingBy(co -> co.getBrandOrder().getId()));
 
+        List<Long> customerOrderIds = allCustomerOrders.stream().map(CustomerOrder::getId).toList();
+        Map<Long, List<CustomerOrderItem>> itemsByCustomerOrderId = customerOrderIds.isEmpty()
+                ? Map.of()
+                : customerOrderItemRepository.findByCustomerOrderIdInOrderByIdAsc(customerOrderIds).stream()
+                        .collect(Collectors.groupingBy(item -> item.getCustomerOrder().getId()));
+
         LocalDate today = LocalDate.now();
         return orders.stream()
-                .map(bo -> toDto(bo, groupedByOrderId.getOrDefault(bo.getId(), List.of()), today))
+                .map(bo -> toDto(bo, groupedByOrderId.getOrDefault(bo.getId(), List.of()), itemsByCustomerOrderId, today))
                 .toList();
     }
 
@@ -88,7 +99,14 @@ public class OrderService {
             customerOrder.setCustomer(customer);
             customerOrder.setInstallmentsCount(coInput.installmentsCount());
 
-            List<Installment> installments = buildInstallments(customerOrder, coInput, request.orderDate());
+            List<CustomerOrderItem> items = buildItems(customerOrder, coInput);
+            customerOrder.getItems().addAll(items);
+
+            BigDecimal effectiveTotal = items.isEmpty()
+                    ? coInput.totalAmount()
+                    : items.stream().map(CustomerOrderItem::getTotalPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+            List<Installment> installments = buildInstallments(customerOrder, coInput, effectiveTotal, request.orderDate());
             BigDecimal computedTotal = installments.stream()
                     .map(Installment::getAmount)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -100,7 +118,9 @@ public class OrderService {
 
         BrandOrder saved = brandOrderRepository.save(brandOrder);
         LocalDate today = LocalDate.now();
-        return toDto(saved, saved.getCustomerOrders(), today);
+        Map<Long, List<CustomerOrderItem>> itemsMap = saved.getCustomerOrders().stream()
+                .collect(Collectors.toMap(CustomerOrder::getId, CustomerOrder::getItems));
+        return toDto(saved, saved.getCustomerOrders(), itemsMap, today);
     }
 
     @Transactional
@@ -110,7 +130,35 @@ public class OrderService {
         brandOrderRepository.delete(brandOrder);
     }
 
-    private List<Installment> buildInstallments(CustomerOrder customerOrder, CustomerOrderInput input, LocalDate orderDate) {
+    private List<CustomerOrderItem> buildItems(CustomerOrder customerOrder, CustomerOrderInput input) {
+        if (input.items() == null || input.items().isEmpty()) {
+            return List.of();
+        }
+        return input.items().stream()
+                .map(itemInput -> {
+                    CustomerOrderItem item = new CustomerOrderItem();
+                    item.setCustomerOrder(customerOrder);
+                    item.setProductCode(itemInput.productCode() != null && !itemInput.productCode().isBlank()
+                            ? itemInput.productCode().trim()
+                            : null);
+                    item.setProductName(itemInput.productName().trim());
+                    item.setQuantity(itemInput.quantity());
+                    item.setUnitPrice(itemInput.unitPrice().setScale(2, RoundingMode.HALF_UP));
+                    BigDecimal totalPrice = item.getUnitPrice()
+                            .multiply(BigDecimal.valueOf(itemInput.quantity()))
+                            .setScale(2, RoundingMode.HALF_UP);
+                    item.setTotalPrice(totalPrice);
+                    return item;
+                })
+                .toList();
+    }
+
+    private List<Installment> buildInstallments(
+            CustomerOrder customerOrder,
+            CustomerOrderInput input,
+            BigDecimal effectiveTotal,
+            LocalDate orderDate
+    ) {
         int count = input.installmentsCount();
         if (input.installments() != null && !input.installments().isEmpty()) {
             if (input.installments().size() != count) {
@@ -130,7 +178,7 @@ public class OrderService {
         }
 
         LocalDate firstDueDate = input.firstDueDate() != null ? input.firstDueDate() : orderDate.plusMonths(1);
-        BigDecimal total = input.totalAmount();
+        BigDecimal total = effectiveTotal;
         BigDecimal baseAmount = total.divide(BigDecimal.valueOf(count), 2, RoundingMode.DOWN);
         BigDecimal remainder = total.subtract(baseAmount.multiply(BigDecimal.valueOf(count)));
 
@@ -147,9 +195,27 @@ public class OrderService {
         return generated;
     }
 
-    private BrandOrderResponse toDto(BrandOrder bo, List<CustomerOrder> customerOrders, LocalDate today) {
+    private BrandOrderResponse toDto(
+            BrandOrder bo,
+            List<CustomerOrder> customerOrders,
+            Map<Long, List<CustomerOrderItem>> itemsByCustomerOrderId,
+            LocalDate today
+    ) {
         List<CustomerOrderResponse> coDtos = customerOrders.stream()
                 .map(co -> {
+                    List<CustomerOrderItemResponse> itemDtos = itemsByCustomerOrderId
+                            .getOrDefault(co.getId(), List.of())
+                            .stream()
+                            .map(item -> new CustomerOrderItemResponse(
+                                    item.getId(),
+                                    item.getProductCode(),
+                                    item.getProductName(),
+                                    item.getQuantity(),
+                                    item.getUnitPrice(),
+                                    item.getTotalPrice()
+                            ))
+                            .toList();
+
                     List<InstallmentResponse> instDtos = co.getInstallments().stream()
                             .sorted(Comparator.comparingInt(Installment::getInstallmentNumber))
                             .map(inst -> new InstallmentResponse(
@@ -171,6 +237,7 @@ public class OrderService {
                             co.getTotalAmount(),
                             co.getInstallmentsCount(),
                             co.computeStatus(today),
+                            itemDtos,
                             instDtos
                     );
                 })

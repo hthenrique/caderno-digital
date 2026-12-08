@@ -1,5 +1,7 @@
 package com.cadernodigital.controller;
 
+import com.cadernodigital.dto.admin.CustomerImportRequest;
+import com.cadernodigital.dto.admin.CustomerImportResponse;
 import com.cadernodigital.dto.admin.CustomerRequest;
 import com.cadernodigital.dto.admin.CustomerResponse;
 import com.cadernodigital.service.CustomerService;
@@ -28,6 +30,11 @@ public class AdminCustomerController {
     @PostMapping
     public ResponseEntity<CustomerResponse> create(@Valid @RequestBody CustomerRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(customerService.create(request));
+    }
+
+    @PostMapping("/import")
+    public ResponseEntity<CustomerImportResponse> importContacts(@Valid @RequestBody CustomerImportRequest request) {
+        return ResponseEntity.ok(customerService.importContacts(request.contacts()));
     }
 
     @PutMapping("/{id}")

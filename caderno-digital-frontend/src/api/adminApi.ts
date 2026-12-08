@@ -4,7 +4,9 @@ import {
   BrandOrder,
   CreateBrandOrderPayload,
   Customer,
+  CustomerImportResponse,
   DashboardSummary,
+  ExtractedInvoice,
   Installment,
 } from '../types';
 
@@ -57,6 +59,13 @@ export async function createCustomer(payload: { fullName: string; phone: string;
   return data;
 }
 
+export async function importCustomers(
+  contacts: Array<{ fullName: string; phone: string; cpf?: string }>
+): Promise<CustomerImportResponse> {
+  const { data } = await api.post<CustomerImportResponse>('/admin/customers/import', { contacts });
+  return data;
+}
+
 export async function updateCustomer(
   id: number,
   payload: { fullName: string; phone: string; cpf?: string }
@@ -76,6 +85,15 @@ export async function getOrders(): Promise<BrandOrder[]> {
 
 export async function createOrder(payload: CreateBrandOrderPayload): Promise<BrandOrder> {
   const { data } = await api.post<BrandOrder>('/admin/orders', payload);
+  return data;
+}
+
+export async function extractInvoiceFromImage(file: File): Promise<ExtractedInvoice> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const { data } = await api.post<ExtractedInvoice>('/admin/orders/extract-from-image', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
   return data;
 }
 

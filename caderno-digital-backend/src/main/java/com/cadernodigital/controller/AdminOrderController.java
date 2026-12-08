@@ -2,11 +2,15 @@ package com.cadernodigital.controller;
 
 import com.cadernodigital.dto.admin.BrandOrderResponse;
 import com.cadernodigital.dto.admin.CreateBrandOrderRequest;
+import com.cadernodigital.dto.admin.ExtractedInvoiceResponse;
+import com.cadernodigital.service.InvoiceExtractionService;
 import com.cadernodigital.service.OrderService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -15,14 +19,21 @@ import java.util.List;
 public class AdminOrderController {
 
     private final OrderService orderService;
+    private final InvoiceExtractionService invoiceExtractionService;
 
-    public AdminOrderController(OrderService orderService) {
+    public AdminOrderController(OrderService orderService, InvoiceExtractionService invoiceExtractionService) {
         this.orderService = orderService;
+        this.invoiceExtractionService = invoiceExtractionService;
     }
 
     @GetMapping
     public ResponseEntity<List<BrandOrderResponse>> listAll() {
         return ResponseEntity.ok(orderService.findAll());
+    }
+
+    @PostMapping(value = "/extract-from-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ExtractedInvoiceResponse> extractFromImage(@RequestParam("file") MultipartFile file) {
+        return ResponseEntity.ok(invoiceExtractionService.extractFromFile(file));
     }
 
     @PostMapping

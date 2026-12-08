@@ -23,5 +23,8 @@ public record CustomerOrderInput(
         LocalDate firstDueDate,
 
         @Valid
+        List<CustomerOrderItemInput> items,
+
+        @Valid
         List<InstallmentInput> installments
 ) {}

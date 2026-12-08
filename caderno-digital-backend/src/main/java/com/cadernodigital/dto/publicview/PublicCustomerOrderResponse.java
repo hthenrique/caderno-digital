@@ -13,5 +13,6 @@ public record PublicCustomerOrderResponse(
         BigDecimal totalAmount,
         int installmentsCount,
         PaymentStatus status,
+        List<PublicOrderItemResponse> items,
         List<PublicInstallmentResponse> installments
 ) {}

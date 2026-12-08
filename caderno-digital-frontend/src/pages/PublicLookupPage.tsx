@@ -130,6 +130,31 @@ export function PublicLookupPage() {
                   </div>
                 </div>
 
+                {order.items && order.items.length > 0 && (
+                  <div className="px-5 py-3 bg-slate-50/70 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-800">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                      Produtos
+                    </p>
+                    <ul className="space-y-1 text-sm">
+                      {order.items.map((item, idx) => (
+                        <li key={idx} className="flex items-center justify-between gap-2">
+                          <span className="text-slate-700 dark:text-slate-300">
+                            {item.quantity}x{' '}
+                            {item.productCode ? `[${item.productCode}] ` : ''}
+                            {item.productName}{' '}
+                            <span className="text-xs text-slate-400">
+                              ({formatCurrency(item.unitPrice)} un.)
+                            </span>
+                          </span>
+                          <span className="font-medium text-slate-900 dark:text-slate-100">
+                            {formatCurrency(item.totalPrice)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {order.installments.map((inst) => (
                     <div

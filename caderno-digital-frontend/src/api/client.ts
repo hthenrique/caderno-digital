@@ -10,8 +10,10 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
+  const url = config.url || '';
+  const isPublicOrAuth = url.startsWith('/public') || url.startsWith('/auth');
   const token = localStorage.getItem('admin_token');
-  if (token) {
+  if (token && !isPublicOrAuth) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;

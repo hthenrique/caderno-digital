@@ -9,6 +9,14 @@ export interface PublicInstallment {
   status: PaymentStatus;
 }
 
+export interface PublicOrderItem {
+  productCode?: string | null;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+}
+
 export interface PublicCustomerOrder {
   id: number;
   brandGroupName: string;
@@ -17,6 +25,7 @@ export interface PublicCustomerOrder {
   totalAmount: number;
   installmentsCount: number;
   status: PaymentStatus;
+  items: PublicOrderItem[];
   installments: PublicInstallment[];
 }
 
@@ -47,6 +56,12 @@ export interface Customer {
   cpf: string | null;
 }
 
+export interface CustomerImportResponse {
+  created: Customer[];
+  skippedDuplicates: string[];
+  errors: string[];
+}
+
 export interface Installment {
   id: number;
   installmentNumber: number;
@@ -57,6 +72,15 @@ export interface Installment {
   status: PaymentStatus;
 }
 
+export interface CustomerOrderItem {
+  id: number;
+  productCode?: string | null;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+}
+
 export interface CustomerOrder {
   id: number;
   customerId: number;
@@ -65,6 +89,7 @@ export interface CustomerOrder {
   totalAmount: number;
   installmentsCount: number;
   status: PaymentStatus;
+  items: CustomerOrderItem[];
   installments: Installment[];
 }
 
@@ -85,11 +110,33 @@ export interface InstallmentInput {
   dueDate: string;
 }
 
+export interface CustomerOrderItemInput {
+  productCode?: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface ExtractedInvoiceItem {
+  productCode: string | null;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface ExtractedInvoice {
+  orderNumber: string | null;
+  orderDate: string | null;
+  totalInvoiceAmount: number | null;
+  items: ExtractedInvoiceItem[];
+}
+
 export interface CustomerOrderInput {
   customerId: number;
   totalAmount: number;
   installmentsCount: number;
   firstDueDate?: string;
+  items?: CustomerOrderItemInput[];
   installments?: InstallmentInput[];
 }
 

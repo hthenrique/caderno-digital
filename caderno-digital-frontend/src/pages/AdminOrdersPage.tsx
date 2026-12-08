@@ -1,9 +1,10 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { Plus, Trash2, CheckCircle2, RotateCcw, Pencil, X, UserPlus } from 'lucide-react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { Plus, Trash2, CheckCircle2, RotateCcw, Pencil, X, UserPlus, Sparkles, Upload } from 'lucide-react';
 import {
   createCustomer,
   createOrder,
   deleteOrder,
+  extractInvoiceFromImage,
   getBrands,
   getCustomers,
   getOrders,
@@ -15,17 +16,26 @@ import {
   BrandGroup,
   BrandOrder,
   Customer,
+  ExtractedInvoiceItem,
   Installment,
   InstallmentInput,
 } from '../types';
 import { formatCurrency, formatDate, formatPhone } from '../utils/formatters';
 import { StatusBadge } from '../components/StatusBadge';
 
+interface DraftOrderProduct {
+  productCode: string;
+  productName: string;
+  quantity: number;
+  unitPrice: string;
+}
+
 interface DraftCustomerOrder {
   customerId: string;
   totalAmount: string;
   installmentsCount: number;
   firstDueDate: string;
+  products: DraftOrderProduct[];
   installments: InstallmentInput[];
 }
 
@@ -67,6 +77,9 @@ export function AdminOrdersPage() {
   const [orderDate, setOrderDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [draftItems, setDraftItems] = useState<DraftCustomerOrder[]>([]);
+  const [invoiceItems, setInvoiceItems] = useState<ExtractedInvoiceItem[]>([]);
+  const [extractingInvoice, setExtractingInvoice] = useState(false);
+  const [extractError, setExtractError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -117,9 +130,12 @@ export function AdminOrdersPage() {
         totalAmount: '',
         installmentsCount: 1,
         firstDueDate: defaultDue,
+        products: [{ productCode: '', productName: '', quantity: 1, unitPrice: '' }],
         installments: [],
       },
     ]);
+    setInvoiceItems([]);
+    setExtractError(null);
     setFormError(null);
     setCreateOpen(true);
   }
@@ -172,9 +188,142 @@ export function AdminOrdersPage() {
         totalAmount: '',
         installmentsCount: 1,
         firstDueDate: defaultDue,
+        products: [{ productCode: '', productName: '', quantity: 1, unitPrice: '' }],
         installments: [],
       },
     ]);
+  }
+
+  function addDraftProduct(customerIdx: number) {
+    setDraftItems((prev) =>
+      prev.map((item, idx) =>
+        idx === customerIdx
+          ? {
+              ...item,
+              products: [...item.products, { productCode: '', productName: '', quantity: 1, unitPrice: '' }],
+            }
+          : item
+      )
+    );
+  }
+
+  function assignInvoiceItemToCustomer(customerIdx: number, invItem: ExtractedInvoiceItem) {
+    setDraftItems((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== customerIdx) return item;
+        const hasOnlyEmptyRow =
+          item.products.length === 1 &&
+          item.products[0].productName.trim() === '' &&
+          item.products[0].unitPrice === '';
+        const newProd: DraftOrderProduct = {
+          productCode: invItem.productCode || '',
+          productName: invItem.productName,
+          quantity: 1,
+          unitPrice: invItem.unitPrice > 0 ? String(invItem.unitPrice) : '',
+        };
+        const nextProducts = hasOnlyEmptyRow ? [newProd] : [...item.products, newProd];
+        const total = nextProducts.reduce(
+          (sum, p) => sum + (p.quantity || 0) * (parseFloat(p.unitPrice) || 0),
+          0
+        );
+        return {
+          ...item,
+          products: nextProducts,
+          totalAmount: total > 0 ? total.toFixed(2) : item.totalAmount,
+          installments:
+            total > 0
+              ? generateInstallments(total, item.installmentsCount, item.firstDueDate)
+              : item.installments,
+        };
+      })
+    );
+  }
+
+  function getAllocatedCount(invItem: ExtractedInvoiceItem): number {
+    return draftItems.reduce((sum, co) => {
+      const matched = co.products.filter(
+        (p) =>
+          p.productName.trim().toLowerCase() === invItem.productName.trim().toLowerCase() &&
+          (invItem.productCode ? p.productCode.trim() === invItem.productCode.trim() : true)
+      );
+      return sum + matched.reduce((s, p) => s + (p.quantity || 0), 0);
+    }, 0);
+  }
+
+  async function handleExtractInvoice(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setExtractError(null);
+    setExtractingInvoice(true);
+    try {
+      const extracted = await extractInvoiceFromImage(file);
+      if (extracted.orderNumber && !orderNumber.trim()) {
+        setOrderNumber(extracted.orderNumber);
+      }
+      if (extracted.totalInvoiceAmount && !totalInvoiceAmount.trim()) {
+        setTotalInvoiceAmount(String(extracted.totalInvoiceAmount));
+      }
+      if (extracted.orderDate) {
+        setOrderDate(extracted.orderDate);
+      }
+      setInvoiceItems(extracted.items || []);
+      if (!extracted.items || extracted.items.length === 0) {
+        setExtractError('Nenhum produto foi identificado na nota. Você pode lançar manualmente.');
+      }
+    } catch (err: any) {
+      setExtractError(err?.response?.data?.message || 'Erro ao ler a nota fiscal.');
+    } finally {
+      setExtractingInvoice(false);
+    }
+  }
+
+  function removeDraftProduct(customerIdx: number, productIdx: number) {
+    setDraftItems((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== customerIdx) return item;
+        const nextProducts = item.products.filter((_, pIdx) => pIdx !== productIdx);
+        const total = nextProducts.reduce(
+          (sum, p) => sum + (p.quantity || 0) * (parseFloat(p.unitPrice) || 0),
+          0
+        );
+        return {
+          ...item,
+          products: nextProducts,
+          totalAmount: total > 0 ? total.toFixed(2) : '',
+          installments: total > 0 ? generateInstallments(total, item.installmentsCount, item.firstDueDate) : [],
+        };
+      })
+    );
+  }
+
+  function updateDraftProduct(
+    customerIdx: number,
+    productIdx: number,
+    patch: Partial<DraftOrderProduct>
+  ) {
+    setDraftItems((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== customerIdx) return item;
+        const nextProducts = item.products.map((p, pIdx) =>
+          pIdx === productIdx ? { ...p, ...patch } : p
+        );
+        const total = nextProducts.reduce(
+          (sum, p) => sum + (p.quantity || 0) * (parseFloat(p.unitPrice) || 0),
+          0
+        );
+        return {
+          ...item,
+          products: nextProducts,
+          totalAmount: total > 0 ? total.toFixed(2) : item.totalAmount,
+          installments:
+            total > 0
+              ? generateInstallments(total, item.installmentsCount, item.firstDueDate)
+              : item.installments,
+        };
+      })
+    );
   }
 
   function removeDraftCustomer(index: number) {
@@ -219,13 +368,24 @@ export function AdminOrdersPage() {
         totalInvoiceAmount: parseFloat(totalInvoiceAmount) || 0,
         orderDate,
         notes: notes.trim() || undefined,
-        customerOrders: draftItems.map((item) => ({
-          customerId: Number(item.customerId),
-          totalAmount: parseFloat(item.totalAmount) || 0,
-          installmentsCount: item.installmentsCount,
-          firstDueDate: item.firstDueDate,
-          installments: item.installments.length > 0 ? item.installments : undefined,
-        })),
+        customerOrders: draftItems.map((item) => {
+          const validProducts = item.products
+            .filter((p) => p.productName.trim() !== '' && (parseFloat(p.unitPrice) || 0) > 0)
+            .map((p) => ({
+              productCode: p.productCode.trim() || undefined,
+              productName: p.productName.trim(),
+              quantity: Math.max(1, p.quantity || 1),
+              unitPrice: parseFloat(p.unitPrice),
+            }));
+          return {
+            customerId: Number(item.customerId),
+            totalAmount: parseFloat(item.totalAmount) || 0,
+            installmentsCount: item.installmentsCount,
+            firstDueDate: item.firstDueDate,
+            items: validProducts.length > 0 ? validProducts : undefined,
+            installments: item.installments.length > 0 ? item.installments : undefined,
+          };
+        }),
       });
       setCreateOpen(false);
       await loadAll();
@@ -352,6 +512,31 @@ export function AdminOrdersPage() {
                       <StatusBadge status={co.status} />
                     </div>
 
+                    {co.items && co.items.length > 0 && (
+                      <div className="mb-3 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-800/30 border border-slate-200/80 dark:border-slate-800">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                          Produtos
+                        </p>
+                        <ul className="space-y-1 text-xs">
+                          {co.items.map((prod) => (
+                            <li key={prod.id} className="flex items-center justify-between gap-2">
+                              <span className="text-slate-700 dark:text-slate-300">
+                                {prod.quantity}x{' '}
+                                {prod.productCode ? `[${prod.productCode}] ` : ''}
+                                {prod.productName}{' '}
+                                <span className="text-slate-400">
+                                  ({formatCurrency(prod.unitPrice)} un.)
+                                </span>
+                              </span>
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                {formatCurrency(prod.totalPrice)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                       {co.installments.map((inst) => (
                         <div
@@ -434,6 +619,67 @@ export function AdminOrdersPage() {
             </div>
 
             <form onSubmit={handleCreateOrder} className="space-y-5">
+              <div className="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+                    <span className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                      Ler Nota Fiscal com IA (Foto ou PDF)
+                    </span>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{extractingInvoice ? 'Lendo nota...' : 'Enviar Foto / PDF'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      disabled={extractingInvoice}
+                      onChange={handleExtractInvoice}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {extractError && (
+                  <p className="text-xs text-rose-700 dark:text-rose-300">{extractError}</p>
+                )}
+
+                {invoiceItems.length > 0 && (
+                  <div className="pt-2 border-t border-blue-200/70 dark:border-blue-800/60 space-y-1.5">
+                    <p className="text-xs font-medium text-blue-900 dark:text-blue-200">
+                      Produtos encontrados na nota ({invoiceItems.length}):
+                    </p>
+                    <div className="max-h-36 overflow-y-auto space-y-1 text-xs">
+                      {invoiceItems.map((inv, invIdx) => {
+                        const allocated = getAllocatedCount(inv);
+                        const remaining = inv.quantity - allocated;
+                        return (
+                          <div
+                            key={invIdx}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-blue-100 dark:border-blue-900/60"
+                          >
+                            <span className="truncate text-slate-800 dark:text-slate-200">
+                              {inv.productCode ? `[${inv.productCode}] ` : ''}
+                              {inv.productName} — {formatCurrency(inv.unitPrice)}
+                            </span>
+                            <span
+                              className={`shrink-0 font-medium ${
+                                remaining === 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : remaining < 0
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {allocated}/{inv.quantity} alocado(s)
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium mb-1">Marca / Grupo *</label>
@@ -631,6 +877,108 @@ export function AdminOrdersPage() {
                           </button>
                         )}
                       </div>
+                    </div>
+
+                    <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          Produtos do Pedido
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => addDraftProduct(idx)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Adicionar Produto</span>
+                        </button>
+                      </div>
+
+                      {invoiceItems.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pb-1">
+                          {invoiceItems.map((inv, invIdx) => {
+                            const remaining = inv.quantity - getAllocatedCount(inv);
+                            return (
+                              <button
+                                key={invIdx}
+                                type="button"
+                                onClick={() => assignInvoiceItemToCustomer(idx, inv)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200 text-[11px] hover:bg-blue-100 dark:hover:bg-blue-900/50"
+                                title="Adicionar produto da nota para esta cliente"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span className="truncate max-w-[180px]">
+                                  {inv.productName} ({remaining} rest.)
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {item.products.map((prod, pIdx) => {
+                        const subtotal = (prod.quantity || 0) * (parseFloat(prod.unitPrice) || 0);
+                        return (
+                          <div key={pIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              placeholder="Código"
+                              value={prod.productCode}
+                              onChange={(e) =>
+                                updateDraftProduct(idx, pIdx, { productCode: e.target.value })
+                              }
+                              className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Nome do produto"
+                              value={prod.productName}
+                              onChange={(e) =>
+                                updateDraftProduct(idx, pIdx, { productName: e.target.value })
+                              }
+                              className="sm:col-span-4 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                            />
+                            <input
+                              type="number"
+                              min="1"
+                              placeholder="Qtd"
+                              value={prod.quantity}
+                              onChange={(e) =>
+                                updateDraftProduct(idx, pIdx, {
+                                  quantity: Math.max(1, Number(e.target.value) || 1),
+                                })
+                              }
+                              className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                            />
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              placeholder="Valor un."
+                              value={prod.unitPrice}
+                              onChange={(e) =>
+                                updateDraftProduct(idx, pIdx, { unitPrice: e.target.value })
+                              }
+                              className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                            />
+                            <div className="sm:col-span-2 flex items-center justify-between gap-1 text-xs">
+                              <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
+                                {subtotal > 0 ? formatCurrency(subtotal) : '—'}
+                              </span>
+                              {item.products.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => removeDraftProduct(idx, pIdx)}
+                                  className="p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded"
+                                  title="Remover produto"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3">

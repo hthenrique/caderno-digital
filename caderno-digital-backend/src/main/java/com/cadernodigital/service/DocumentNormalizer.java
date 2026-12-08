@@ -15,6 +15,12 @@ public class DocumentNormalizer {
 
     public String normalizePhone(String rawPhone) {
         String digits = digitsOnly(rawPhone);
+        if (digits.length() > 11 && digits.startsWith("55")) {
+            digits = digits.substring(2);
+        }
+        if (digits.length() > 10 && digits.startsWith("0")) {
+            digits = digits.substring(1);
+        }
         if (digits.length() < 10 || digits.length() > 11) {
             throw new BusinessException("Celular deve conter DDD + número (10 ou 11 dígitos)");
         }

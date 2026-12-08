@@ -18,6 +18,9 @@ class BusinessLogicTest {
     @Test
     void shouldNormalizePhoneAndCpfRemovingFormatting() {
         assertEquals("11987654321", normalizer.normalizePhone("(11) 98765-4321"));
+        assertEquals("11987654321", normalizer.normalizePhone("+55 11 98765-4321"));
+        assertEquals("11987654321", normalizer.normalizePhone("011 98765-4321"));
+        assertEquals("1133334444", normalizer.normalizePhone("+55 (11) 3333-4444"));
         assertEquals("12345678901", normalizer.normalizeOptionalCpf("123.456.789-01"));
         assertNull(normalizer.normalizeOptionalCpf("   "));
     }

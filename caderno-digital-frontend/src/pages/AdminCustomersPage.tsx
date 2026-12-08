@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, Search, X } from 'lucide-react';
-import { createCustomer, deleteCustomer, getCustomers, updateCustomer } from '../api/adminApi';
-import { Customer } from '../types';
+import { Plus, Pencil, Trash2, Search, X, BookUser } from 'lucide-react';
+import { createCustomer, deleteCustomer, getCustomers, importCustomers, updateCustomer } from '../api/adminApi';
+import { Customer, CustomerImportResponse } from '../types';
 import { formatCpf, formatPhone } from '../utils/formatters';
+import { isContactPickerSupported, pickPhoneContacts, PickedContact } from '../utils/contacts';
 
 export function AdminCustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -17,6 +18,9 @@ export function AdminCustomersPage() {
   const [cpf, setCpf] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<CustomerImportResponse | null>(null);
+  const contactPickerAvailable = isContactPickerSupported();
 
   async function loadCustomers() {
     setLoading(true);
@@ -82,6 +86,50 @@ export function AdminCustomersPage() {
     }
   }
 
+  async function runBatchImport(contacts: PickedContact[]) {
+    if (contacts.length === 0) return;
+    setError(null);
+    setImportResult(null);
+    setImporting(true);
+    try {
+      const result = await importCustomers(contacts);
+      setImportResult(result);
+      if (result.created.length > 0) {
+        await loadCustomers();
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Erro ao importar contatos.');
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function handlePickContactsBatch() {
+    try {
+      const contacts = await pickPhoneContacts(true);
+      await runBatchImport(contacts);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        setError(err?.message || 'Não foi possível acessar a agenda do celular.');
+      }
+    }
+  }
+
+  async function handlePickSingleContactToForm() {
+    setFormError(null);
+    try {
+      const contacts = await pickPhoneContacts(false);
+      if (contacts.length > 0) {
+        if (contacts[0].fullName) setFullName(contacts[0].fullName);
+        if (contacts[0].phone) setPhone(contacts[0].phone);
+      }
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        setFormError(err?.message || 'Não foi possível acessar a agenda do celular.');
+      }
+    }
+  }
+
   const filtered = customers.filter(
     (c) =>
       c.fullName.toLowerCase().includes(search.toLowerCase()) ||
@@ -98,13 +146,26 @@ export function AdminCustomersPage() {
             Gerencie o cadastro das suas clientes
           </p>
         </div>
-        <button
-          onClick={openCreate}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Nova Cliente</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {contactPickerAvailable && (
+            <button
+              type="button"
+              onClick={handlePickContactsBatch}
+              disabled={importing}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium disabled:opacity-60"
+            >
+              <BookUser className="w-4 h-4" />
+              <span>{importing ? 'Importando...' : 'Agenda do Celular'}</span>
+            </button>
+          )}
+          <button
+            onClick={openCreate}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nova Cliente</span>
+          </button>
+        </div>
       </div>
 
       <div className="relative">
@@ -121,6 +182,43 @@ export function AdminCustomersPage() {
       {error && (
         <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-sm">
           {error}
+        </div>
+      )}
+
+      {importResult && (
+        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              Resultado da importação: {importResult.created.length} criada(s)
+            </span>
+            <button
+              type="button"
+              onClick={() => setImportResult(null)}
+              className="p-1 rounded-lg text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {importResult.skippedDuplicates.length > 0 && (
+            <div className="text-amber-700 dark:text-amber-300">
+              <p className="font-medium">Ignorados (já cadastrados):</p>
+              <ul className="list-disc list-inside text-xs mt-1 space-y-0.5">
+                {importResult.skippedDuplicates.map((msg, i) => (
+                  <li key={i}>{msg}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {importResult.errors.length > 0 && (
+            <div className="text-rose-700 dark:text-rose-300">
+              <p className="font-medium">Não importados:</p>
+              <ul className="list-disc list-inside text-xs mt-1 space-y-0.5">
+                {importResult.errors.map((msg, i) => (
+                  <li key={i}>{msg}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 
@@ -194,6 +292,16 @@ export function AdminCustomersPage() {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
+              {!editing && contactPickerAvailable && (
+                <button
+                  type="button"
+                  onClick={handlePickSingleContactToForm}
+                  className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 text-sm font-medium hover:bg-blue-100/70 dark:hover:bg-blue-950/50"
+                >
+                  <BookUser className="w-4 h-4" />
+                  <span>Selecionar contato da agenda</span>
+                </button>
+              )}
               <div>
                 <label className="block text-sm font-medium mb-1">Nome Completo *</label>
                 <input
