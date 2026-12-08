@@ -251,32 +251,43 @@ export function AdminOrdersPage() {
   }
 
   async function handleExtractInvoice(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
 
     setExtractError(null);
     setExtractingInvoice(true);
+    let totalFound = 0;
     try {
-      const extracted = await extractInvoiceFromImage(file);
-      if (extracted.orderNumber && !orderNumber.trim()) {
-        setOrderNumber(extracted.orderNumber);
+      for (const file of files) {
+        const extracted = await extractInvoiceFromImage(file);
+        if (extracted.orderNumber) {
+          setOrderNumber((prev) => (prev.trim() ? prev : extracted.orderNumber!));
+        }
+        if (extracted.totalInvoiceAmount) {
+          setTotalInvoiceAmount((prev) => (prev.trim() ? prev : String(extracted.totalInvoiceAmount)));
+        }
+        if (extracted.orderDate) {
+          setOrderDate(extracted.orderDate);
+        }
+        const newItems = extracted.items || [];
+        totalFound += newItems.length;
+        if (newItems.length > 0) {
+          setInvoiceItems((prev) => [...prev, ...newItems]);
+        }
       }
-      if (extracted.totalInvoiceAmount && !totalInvoiceAmount.trim()) {
-        setTotalInvoiceAmount(String(extracted.totalInvoiceAmount));
-      }
-      if (extracted.orderDate) {
-        setOrderDate(extracted.orderDate);
-      }
-      setInvoiceItems(extracted.items || []);
-      if (!extracted.items || extracted.items.length === 0) {
-        setExtractError('Nenhum produto foi identificado na nota. Você pode lançar manualmente.');
+      if (totalFound === 0) {
+        setExtractError('Nenhum produto foi identificado nessa foto. Tente tirar outra ou lançar manualmente.');
       }
     } catch (err: any) {
       setExtractError(err?.response?.data?.message || 'Erro ao ler a nota fiscal.');
     } finally {
       setExtractingInvoice(false);
     }
+  }
+
+  function removeInvoiceItem(indexToRemove: number) {
+    setInvoiceItems((prev) => prev.filter((_, idx) => idx !== indexToRemove));
   }
 
   function removeDraftProduct(customerIdx: number, productIdx: number) {
@@ -629,10 +640,17 @@ export function AdminOrdersPage() {
                   </div>
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>{extractingInvoice ? 'Lendo nota...' : 'Enviar Foto / PDF'}</span>
+                    <span>
+                      {extractingInvoice
+                        ? 'Lendo nota...'
+                        : invoiceItems.length > 0
+                          ? 'Adicionar Foto / PDF'
+                          : 'Enviar Foto / PDF'}
+                    </span>
                     <input
                       type="file"
                       accept="image/*,application/pdf"
+                      multiple
                       disabled={extractingInvoice}
                       onChange={handleExtractInvoice}
                       className="hidden"
@@ -646,9 +664,18 @@ export function AdminOrdersPage() {
 
                 {invoiceItems.length > 0 && (
                   <div className="pt-2 border-t border-blue-200/70 dark:border-blue-800/60 space-y-1.5">
-                    <p className="text-xs font-medium text-blue-900 dark:text-blue-200">
-                      Produtos encontrados na nota ({invoiceItems.length}):
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-blue-900 dark:text-blue-200">
+                        Produtos encontrados na nota ({invoiceItems.length}):
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setInvoiceItems([])}
+                        className="text-xs text-blue-700 dark:text-blue-300 hover:underline"
+                      >
+                        Limpar lista
+                      </button>
+                    </div>
                     <div className="max-h-36 overflow-y-auto space-y-1 text-xs">
                       {invoiceItems.map((inv, invIdx) => {
                         const allocated = getAllocatedCount(inv);
@@ -662,17 +689,27 @@ export function AdminOrdersPage() {
                               {inv.productCode ? `[${inv.productCode}] ` : ''}
                               {inv.productName} — {formatCurrency(inv.unitPrice)}
                             </span>
-                            <span
-                              className={`shrink-0 font-medium ${
-                                remaining === 0
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : remaining < 0
-                                    ? 'text-rose-600 dark:text-rose-400'
-                                    : 'text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              {allocated}/{inv.quantity} alocado(s)
-                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className={`font-medium ${
+                                  remaining === 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : remaining < 0
+                                      ? 'text-rose-600 dark:text-rose-400'
+                                      : 'text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {allocated}/{inv.quantity} alocado(s)
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => removeInvoiceItem(invIdx)}
+                                title="Remover item da lista"
+                                className="p-0.5 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
