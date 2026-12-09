@@ -5,6 +5,7 @@ import com.cadernodigital.dto.admin.CreateBrandOrderRequest;
 import com.cadernodigital.dto.admin.ExtractedInvoiceResponse;
 import com.cadernodigital.service.InvoiceExtractionService;
 import com.cadernodigital.service.OrderService;
+import com.cadernodigital.service.ProductService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -20,10 +21,16 @@ public class AdminOrderController {
 
     private final OrderService orderService;
     private final InvoiceExtractionService invoiceExtractionService;
+    private final ProductService productService;
 
-    public AdminOrderController(OrderService orderService, InvoiceExtractionService invoiceExtractionService) {
+    public AdminOrderController(
+            OrderService orderService,
+            InvoiceExtractionService invoiceExtractionService,
+            ProductService productService
+    ) {
         this.orderService = orderService;
         this.invoiceExtractionService = invoiceExtractionService;
+        this.productService = productService;
     }
 
     @GetMapping
@@ -33,7 +40,9 @@ public class AdminOrderController {
 
     @PostMapping(value = "/extract-from-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ExtractedInvoiceResponse> extractFromImage(@RequestParam("file") MultipartFile file) {
-        return ResponseEntity.ok(invoiceExtractionService.extractFromFile(file));
+        ExtractedInvoiceResponse extracted = invoiceExtractionService.extractFromFile(file);
+        productService.upsertFromExtractedItems(extracted.items());
+        return ResponseEntity.ok(extracted);
     }
 
     @PostMapping

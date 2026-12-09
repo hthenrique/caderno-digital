@@ -7,7 +7,10 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminSetupPage } from './pages/AdminSetupPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdminCustomersPage } from './pages/AdminCustomersPage';
+import { AdminProductsPage } from './pages/AdminProductsPage';
 import { AdminOrdersPage } from './pages/AdminOrdersPage';
+import { AdminNewOrderStep1Page } from './pages/AdminNewOrderStep1Page';
+import { AdminNewOrderStep2Page } from './pages/AdminNewOrderStep2Page';
 import { AdminSettingsPage } from './pages/AdminSettingsPage';
 
 export function App() {
@@ -23,6 +26,9 @@ export function App() {
             <Route element={<AdminLayout />}>
               <Route index element={<AdminDashboardPage />} />
               <Route path="pedidos" element={<AdminOrdersPage />} />
+              <Route path="pedidos/novo" element={<AdminNewOrderStep1Page />} />
+              <Route path="pedidos/novo/clientes" element={<AdminNewOrderStep2Page />} />
+              <Route path="produtos" element={<AdminProductsPage />} />
               <Route path="clientes" element={<AdminCustomersPage />} />
               <Route path="configuracoes" element={<AdminSettingsPage />} />
             </Route>

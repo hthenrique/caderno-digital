@@ -10,6 +10,7 @@ public record PublicCustomerOrderResponse(
         String brandGroupName,
         String orderNumber,
         LocalDate orderDate,
+        String notes,
         BigDecimal totalAmount,
         int installmentsCount,
         PaymentStatus status,

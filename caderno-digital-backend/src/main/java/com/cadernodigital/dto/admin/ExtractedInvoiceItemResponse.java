@@ -6,5 +6,6 @@ public record ExtractedInvoiceItemResponse(
         String productCode,
         String productName,
         int quantity,
-        BigDecimal unitPrice
+        BigDecimal unitPrice,
+        BigDecimal resellerUnitPrice
 ) {}

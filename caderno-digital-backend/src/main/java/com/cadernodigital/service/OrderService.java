@@ -31,19 +31,22 @@ public class OrderService {
     private final CustomerRepository customerRepository;
     private final CustomerOrderRepository customerOrderRepository;
     private final CustomerOrderItemRepository customerOrderItemRepository;
+    private final ProductService productService;
 
     public OrderService(
             BrandOrderRepository brandOrderRepository,
             BrandGroupRepository brandGroupRepository,
             CustomerRepository customerRepository,
             CustomerOrderRepository customerOrderRepository,
-            CustomerOrderItemRepository customerOrderItemRepository
+            CustomerOrderItemRepository customerOrderItemRepository,
+            ProductService productService
     ) {
         this.brandOrderRepository = brandOrderRepository;
         this.brandGroupRepository = brandGroupRepository;
         this.customerRepository = customerRepository;
         this.customerOrderRepository = customerOrderRepository;
         this.customerOrderItemRepository = customerOrderItemRepository;
+        this.productService = productService;
     }
 
     @Transactional(readOnly = true)
@@ -117,6 +120,12 @@ public class OrderService {
         }
 
         BrandOrder saved = brandOrderRepository.save(brandOrder);
+        List<CustomerOrderItemInput> allOrderItems = request.customerOrders().stream()
+                .filter(co -> co.items() != null)
+                .flatMap(co -> co.items().stream())
+                .toList();
+        productService.upsertFromOrderItems(allOrderItems);
+
         LocalDate today = LocalDate.now();
         Map<Long, List<CustomerOrderItem>> itemsMap = saved.getCustomerOrders().stream()
                 .collect(Collectors.toMap(CustomerOrder::getId, CustomerOrder::getItems));
@@ -144,6 +153,9 @@ public class OrderService {
                     item.setProductName(itemInput.productName().trim());
                     item.setQuantity(itemInput.quantity());
                     item.setUnitPrice(itemInput.unitPrice().setScale(2, RoundingMode.HALF_UP));
+                    if (itemInput.resellerUnitPrice() != null) {
+                        item.setResellerUnitPrice(itemInput.resellerUnitPrice().setScale(2, RoundingMode.HALF_UP));
+                    }
                     BigDecimal totalPrice = item.getUnitPrice()
                             .multiply(BigDecimal.valueOf(itemInput.quantity()))
                             .setScale(2, RoundingMode.HALF_UP);
@@ -212,6 +224,7 @@ public class OrderService {
                                     item.getProductName(),
                                     item.getQuantity(),
                                     item.getUnitPrice(),
+                                    item.getResellerUnitPrice(),
                                     item.getTotalPrice()
                             ))
                             .toList();

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -23,6 +24,9 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongConsumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class InvoiceExtractionService {
@@ -32,7 +36,8 @@ public class InvoiceExtractionService {
             "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}";
 
     private static final String EXTRACTION_PROMPT = """
-            Analise esta nota fiscal ou espelho de pedido de fornecedora de cosméticos (ex: Natura, Avon, O Boticário, Eudora).
+            Analise esta nota fiscal (DANFE) ou espelho de pedido de fornecedora de cosméticos (ex: Natura, Avon, O Boticário, Eudora).
+            A imagem pode estar rotacionada (90 graus). Leia todas as colunas na orientação correta da tabela.
             Extraia os dados em JSON estritamente no formato abaixo, sem texto adicional:
             {
               "orderNumber": "string ou null (número do pedido ou da nota fiscal)",
@@ -48,25 +53,53 @@ public class InvoiceExtractionService {
               ]
             }
             Regras:
+            - Datas brasileiras no formato DD/MM/AA (ex: 23/11/26) significam 20AA-MM-DD (ex: 2026-11-23), nunca inverta dia com ano.
+            - Ignore completamente linhas de "FCI ..." abaixo dos produtos; elas são apenas códigos fiscais do item acima, não são produtos separados.
+            - Em productCode, informe o código numérico curto que aparece antes do hífen na coluna DESCRIÇÃO (ex: "2829" em "*2829-TODODIA..." ou "73564" em "73564-EKOS..."). NUNCA use o código longo "00000000..." da coluna COD PROD.
+            - Em productName, copie fielmente o texto da coluna DESCRIÇÃO do produto (sem a sublinha FCI).
+            - Leia QTD, V. UNIT e VALOR TOTAL exatamente na mesma linha do produto, garantindo que quantity * unitPrice corresponda ao VALOR TOTAL daquela linha.
             - Ignore linhas de frete, descontos globais ou totais na lista de items; liste apenas os produtos.
             - Se a nota mostrar apenas o valor total do item e a quantidade, calcule unitPrice = totalItem / quantity.
             - Use ponto como separador decimal.
             """;
 
+    private static final Pattern DESCRIPTION_CODE_PREFIX = Pattern.compile("^\\*?(\\d{3,8})\\s*-\\s*(.+)$");
+    private static final String DEFAULT_MODEL = "gemini-2.5-flash";
+    private static final String DEFAULT_FALLBACK_MODEL = "gemini-2.5-flash-lite";
+    private static final int MAX_ATTEMPTS_PER_MODEL = 2;
+    private static final long RETRY_DELAY_MS = 1200L;
+
     private final String apiKey;
     private final String model;
+    private final String fallbackModel;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
+    private final LongConsumer sleepFn;
 
+    @Autowired
     public InvoiceExtractionService(
             @Value("${app.gemini.api-key:}") String apiKey,
-            @Value("${app.gemini.model:gemini-2.5-flash}") String model,
+            @Value("${app.gemini.model:" + DEFAULT_MODEL + "}") String model,
+            @Value("${app.gemini.fallback-model:" + DEFAULT_FALLBACK_MODEL + "}") String fallbackModel,
             ObjectMapper objectMapper
     ) {
+        this(apiKey, model, fallbackModel, objectMapper, RestClient.create(), InvoiceExtractionService::sleepQuietly);
+    }
+
+    InvoiceExtractionService(
+            String apiKey,
+            String model,
+            String fallbackModel,
+            ObjectMapper objectMapper,
+            RestClient restClient,
+            LongConsumer sleepFn
+    ) {
         this.apiKey = apiKey != null ? apiKey.trim() : "";
-        this.model = model != null && !model.isBlank() ? model.trim() : "gemini-2.5-flash";
+        this.model = model != null && !model.isBlank() ? model.trim() : DEFAULT_MODEL;
+        this.fallbackModel = fallbackModel != null ? fallbackModel.trim() : "";
         this.objectMapper = objectMapper;
-        this.restClient = RestClient.create();
+        this.restClient = restClient;
+        this.sleepFn = sleepFn;
     }
 
     public ExtractedInvoiceResponse extractFromFile(MultipartFile file) {
@@ -106,26 +139,77 @@ public class InvoiceExtractionService {
                 )
         );
 
-        String rawResponse;
-        try {
-            rawResponse = restClient.post()
-                    .uri(GEMINI_URL_TEMPLATE, model, apiKey)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(requestBody)
-                    .retrieve()
-                    .body(String.class);
-        } catch (RestClientResponseException ex) {
-            log.warn("Erro na API Gemini (status {}): {}", ex.getStatusCode(), ex.getResponseBodyAsString());
-            throw new BusinessException(
-                    "Falha ao processar a nota fiscal na API Gemini (status " + ex.getStatusCode().value() + ").",
-                    HttpStatus.BAD_GATEWAY
-            );
-        } catch (Exception ex) {
-            log.error("Erro ao chamar API Gemini", ex);
-            throw new BusinessException("Não foi possível conectar ao serviço de leitura da nota.", HttpStatus.BAD_GATEWAY);
+        String rawResponse = callGeminiWithRetryAndFallback(requestBody);
+        return parseGeminiResponse(rawResponse);
+    }
+
+    private String callGeminiWithRetryAndFallback(Map<String, Object> requestBody) {
+        List<String> modelsToTry = buildModelOrder();
+        RestClientResponseException lastHttpError = null;
+        Exception lastConnectionError = null;
+
+        for (String targetModel : modelsToTry) {
+            for (int attempt = 1; attempt <= MAX_ATTEMPTS_PER_MODEL; attempt++) {
+                try {
+                    return restClient.post()
+                            .uri(GEMINI_URL_TEMPLATE, targetModel, apiKey)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(requestBody)
+                            .retrieve()
+                            .body(String.class);
+                } catch (RestClientResponseException ex) {
+                    int status = ex.getStatusCode().value();
+                    log.warn("Erro na API Gemini [modelo={}, tentativa={}/{}] (status {}): {}",
+                            targetModel, attempt, MAX_ATTEMPTS_PER_MODEL, ex.getStatusCode(), ex.getResponseBodyAsString());
+
+                    if (!isRetryableStatus(status)) {
+                        throw new BusinessException(
+                                "Falha ao processar a nota fiscal na API Gemini (status " + status + ").",
+                                HttpStatus.BAD_GATEWAY
+                        );
+                    }
+                    lastHttpError = ex;
+                } catch (Exception ex) {
+                    log.warn("Erro de conexão na API Gemini [modelo={}, tentativa={}/{}]: {}",
+                            targetModel, attempt, MAX_ATTEMPTS_PER_MODEL, ex.getMessage());
+                    lastConnectionError = ex;
+                }
+
+                if (attempt < MAX_ATTEMPTS_PER_MODEL) {
+                    sleepFn.accept(RETRY_DELAY_MS);
+                }
+            }
         }
 
-        return parseGeminiResponse(rawResponse);
+        if (lastHttpError != null) {
+            throw new BusinessException(
+                    "Falha ao processar a nota fiscal na API Gemini (status " + lastHttpError.getStatusCode().value() + "). Tente novamente em instantes.",
+                    HttpStatus.BAD_GATEWAY
+            );
+        }
+        log.error("Erro ao chamar API Gemini após retentativas", lastConnectionError);
+        throw new BusinessException("Não foi possível conectar ao serviço de leitura da nota.", HttpStatus.BAD_GATEWAY);
+    }
+
+    private List<String> buildModelOrder() {
+        List<String> models = new ArrayList<>();
+        models.add(model);
+        if (!fallbackModel.isBlank() && !fallbackModel.equals(model)) {
+            models.add(fallbackModel);
+        }
+        return models;
+    }
+
+    private boolean isRetryableStatus(int status) {
+        return status == 429 || status == 500 || status == 502 || status == 503 || status == 504;
+    }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private String resolveMimeType(MultipartFile file) {
@@ -162,14 +246,24 @@ public class InvoiceExtractionService {
                 for (JsonNode itemNode : itemsNode) {
                     String productName = textOrNull(itemNode.get("productName"));
                     if (productName == null) continue;
+                    productName = stripFciPrefix(productName);
+                    if (productName.isEmpty() || looksLikeUuidFragment(productName)) continue;
 
                     String productCode = textOrNull(itemNode.get("productCode"));
-                    int quantity = Math.max(1, itemNode.path("quantity").asInt(1));
-                    BigDecimal unitPrice = parsePositiveDecimalOrNull(itemNode.get("unitPrice"));
-                    if (unitPrice == null) {
-                        unitPrice = BigDecimal.ZERO;
+                    if (productCode != null && looksLikeUuidFragment(productCode)) {
+                        productCode = null;
                     }
-                    items.add(new ExtractedInvoiceItemResponse(productCode, productName, quantity, unitPrice));
+                    Matcher descCodeMatcher = DESCRIPTION_CODE_PREFIX.matcher(productName);
+                    if (descCodeMatcher.matches()) {
+                        productCode = descCodeMatcher.group(1);
+                        productName = descCodeMatcher.group(2).trim();
+                    }
+                    int quantity = Math.max(1, itemNode.path("quantity").asInt(1));
+                    BigDecimal resellerUnitPrice = parsePositiveDecimalOrNull(itemNode.get("unitPrice"));
+                    if (resellerUnitPrice == null) {
+                        resellerUnitPrice = BigDecimal.ZERO;
+                    }
+                    items.add(new ExtractedInvoiceItemResponse(productCode, productName, quantity, null, resellerUnitPrice));
                 }
             }
 
@@ -180,6 +274,15 @@ public class InvoiceExtractionService {
             log.warn("Falha ao interpretar JSON retornado pelo Gemini", ex);
             throw new BusinessException("Não foi possível interpretar os itens da nota fiscal.", HttpStatus.UNPROCESSABLE_ENTITY);
         }
+    }
+
+    private String stripFciPrefix(String name) {
+        return name.replaceFirst("(?i)^FCI\\s+[0-9A-F]{6,8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{8,12}\\s*", "").trim();
+    }
+
+    private boolean looksLikeUuidFragment(String value) {
+        String trimmed = value.trim();
+        return trimmed.matches("(?i)^-?[0-9A-F]{4,8}-[0-9A-F]{4}-[0-9A-F]{4}.*");
     }
 
     private String stripMarkdownFences(String text) {

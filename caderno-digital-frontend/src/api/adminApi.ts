@@ -8,6 +8,7 @@ import {
   DashboardSummary,
   ExtractedInvoice,
   Installment,
+  Product,
 } from '../types';
 
 export async function loginAdmin(email: string, password: string): Promise<{ token: string; email: string }> {
@@ -99,6 +100,34 @@ export async function extractInvoiceFromImage(file: File): Promise<ExtractedInvo
 
 export async function deleteOrder(id: number): Promise<void> {
   await api.delete(`/admin/orders/${id}`);
+}
+
+export async function getProducts(query?: string): Promise<Product[]> {
+  const { data } = await api.get<Product[]>('/admin/products', {
+    params: query && query.trim() ? { query: query.trim() } : undefined,
+  });
+  return data;
+}
+
+export interface ProductPayload {
+  productCode: string;
+  productName: string;
+  resellerUnitPrice?: number | null;
+  saleUnitPrice?: number | null;
+}
+
+export async function createProduct(payload: ProductPayload): Promise<Product> {
+  const { data } = await api.post<Product>('/admin/products', payload);
+  return data;
+}
+
+export async function updateProduct(id: number, payload: ProductPayload): Promise<Product> {
+  const { data } = await api.put<Product>(`/admin/products/${id}`, payload);
+  return data;
+}
+
+export async function deleteProduct(id: number): Promise<void> {
+  await api.delete(`/admin/products/${id}`);
 }
 
 export async function markInstallmentPaid(id: number): Promise<Installment> {

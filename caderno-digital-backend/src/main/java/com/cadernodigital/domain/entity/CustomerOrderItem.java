@@ -28,6 +28,9 @@ public class CustomerOrderItem {
     @Column(name = "unit_price", nullable = false, precision = 10, scale = 2)
     private BigDecimal unitPrice;
 
+    @Column(name = "reseller_unit_price", precision = 10, scale = 2)
+    private BigDecimal resellerUnitPrice;
+
     @Column(name = "total_price", nullable = false, precision = 10, scale = 2)
     private BigDecimal totalPrice;
 
@@ -60,6 +63,8 @@ public class CustomerOrderItem {
     public void setQuantity(Integer quantity) { this.quantity = quantity; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
+    public BigDecimal getResellerUnitPrice() { return resellerUnitPrice; }
+    public void setResellerUnitPrice(BigDecimal resellerUnitPrice) { this.resellerUnitPrice = resellerUnitPrice; }
     public BigDecimal getTotalPrice() { return totalPrice; }
     public void setTotalPrice(BigDecimal totalPrice) { this.totalPrice = totalPrice; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

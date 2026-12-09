@@ -21,5 +21,8 @@ public record CustomerOrderItemInput(
 
         @NotNull(message = "Valor unitário é obrigatório")
         @DecimalMin(value = "0.01", message = "Valor unitário deve ser maior que zero")
-        BigDecimal unitPrice
+        BigDecimal unitPrice,
+
+        @DecimalMin(value = "0.00", message = "Valor do revendedor deve ser maior ou igual a zero")
+        BigDecimal resellerUnitPrice
 ) {}

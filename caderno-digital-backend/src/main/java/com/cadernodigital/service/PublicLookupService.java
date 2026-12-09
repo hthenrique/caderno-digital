@@ -114,6 +114,7 @@ public class PublicLookupService {
                 co.getBrandOrder().getBrandGroup().getName(),
                 co.getBrandOrder().getOrderNumber(),
                 co.getBrandOrder().getOrderDate(),
+                co.getBrandOrder().getNotes(),
                 co.getTotalAmount(),
                 co.getInstallmentsCount(),
                 co.computeStatus(today),

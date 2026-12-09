@@ -1,10 +1,11 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, ShoppingBag, Users, Settings, LogOut, ExternalLink } from 'lucide-react';
+import { LayoutDashboard, ShoppingBag, Users, Package, Settings, LogOut, ExternalLink } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const navItems = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/pedidos', label: 'Pedidos', icon: ShoppingBag, end: false },
+  { to: '/admin/produtos', label: 'Produtos', icon: Package, end: false },
   { to: '/admin/clientes', label: 'Clientes', icon: Users, end: false },
   { to: '/admin/configuracoes', label: 'Configurações', icon: Settings, end: false },
 ];

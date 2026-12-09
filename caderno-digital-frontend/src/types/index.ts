@@ -22,6 +22,7 @@ export interface PublicCustomerOrder {
   brandGroupName: string;
   orderNumber: string;
   orderDate: string;
+  notes?: string | null;
   totalAmount: number;
   installmentsCount: number;
   status: PaymentStatus;
@@ -54,6 +55,15 @@ export interface Customer {
   fullName: string;
   phone: string;
   cpf: string | null;
+}
+
+export interface Product {
+  id: number;
+  productCode: string;
+  productName: string;
+  resellerUnitPrice: number | null;
+  saleUnitPrice: number | null;
+  updatedAt: string;
 }
 
 export interface CustomerImportResponse {
@@ -121,7 +131,9 @@ export interface ExtractedInvoiceItem {
   productCode: string | null;
   productName: string;
   quantity: number;
-  unitPrice: number;
+  unitPrice: number | null;
+  resellerUnitPrice?: number | null;
+  clientUnitPrice?: number;
 }
 
 export interface ExtractedInvoice {
