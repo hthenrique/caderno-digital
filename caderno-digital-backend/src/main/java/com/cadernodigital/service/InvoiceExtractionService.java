@@ -40,7 +40,7 @@ public class InvoiceExtractionService {
             A imagem pode estar rotacionada (90 graus). Leia todas as colunas na orientação correta da tabela.
             Extraia os dados em JSON estritamente no formato abaixo, sem texto adicional:
             {
-              "orderNumber": "string ou null (número do pedido ou da nota fiscal)",
+              "orderNumber": "string ou null (número do PEDIDO, NÃO o número da nota fiscal/DANFE)",
               "orderDate": "YYYY-MM-DD ou null (data de emissão/pedido)",
               "totalInvoiceAmount": 0.00 (número decimal com o valor total da nota/boleto, ou null),
               "items": [
@@ -53,6 +53,7 @@ public class InvoiceExtractionService {
               ]
             }
             Regras:
+            - Para orderNumber, extraia o número do PEDIDO (geralmente identificado como "PEDIDO" ou localizado ao lado do campo "DT" na nota). NUNCA use o número da Nota Fiscal / DANFE ("Nº" / "Série") no lugar do pedido; se o número do pedido não estiver visível na foto, retorne null.
             - Datas brasileiras no formato DD/MM/AA (ex: 23/11/26) significam 20AA-MM-DD (ex: 2026-11-23), nunca inverta dia com ano.
             - Ignore completamente linhas de "FCI ..." abaixo dos produtos; elas são apenas códigos fiscais do item acima, não são produtos separados.
             - Em productCode, informe o código numérico curto que aparece antes do hífen na coluna DESCRIÇÃO (ex: "2829" em "*2829-TODODIA..." ou "73564" em "73564-EKOS..."). NUNCA use o código longo "00000000..." da coluna COD PROD.
